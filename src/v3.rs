@@ -124,7 +124,7 @@ pub(crate) fn stage_3(scratch_pad: &mut [u64; MEMORY_SIZE], #[cfg(feature = "tra
                 0
             };
 
-            let branch_idx = (result.rotate_left(c as u32) & 0xf) as u8;
+            let branch_idx = (result.rotate_left(c as u32) % 19) as u8;
             #[cfg(feature = "tracker")]
             {
                 tracker.add_branch(branch_idx);
@@ -177,6 +177,47 @@ pub(crate) fn stage_3(scratch_pad: &mut [u64; MEMORY_SIZE], #[cfg(feature = "tra
                     let t1 = v2::combine_u64(a, c);
                     let t2 = v2::combine_u64(result.rotate_right(r as u32), b);
                     (t1.wrapping_mul(t2) >> 64) as u64
+                },
+                16 => {
+                    let t1 = v2::combine_u64(a, b);
+                    let rot_amt = ((c ^ r as u64) % 128) as u32;
+                    let rotated = (t1 << rot_amt) | (t1 >> (128 - rot_amt));
+                    let divisor_bits = 40 + (rot_amt % 25) as u64;
+                    let mask = (1u128 << divisor_bits) - 1;
+                    let divisor = (rotated & mask) | (1u128 << (divisor_bits - 1));
+                    let t2 = v2::combine_u64(result.rotate_left(r as u32), c);
+                    if t2 > divisor && divisor > 0 {
+                        t2.wrapping_div(divisor) as u64
+                    } else {
+                        a ^ c
+                    }
+                },
+                17 => {
+                    let t1 = v2::combine_u64(b, c);
+                    let rot_amt = ((a.wrapping_add(r as u64)) % 128) as u32;
+                    let rotated = (t1 >> rot_amt) | (t1 << (128 - rot_amt));
+                    let divisor_bits = 48 + (rot_amt % 17) as u64;
+                    let divisor = (rotated >> (128u32.saturating_sub(divisor_bits as u32))) | (1u64 << 47);
+                    let t2 = v2::combine_u64(result.rotate_right(r as u32), a);
+                    if t2 > divisor as u128 {
+                        (t2 / divisor as u128) as u64
+                    } else {
+                        b ^ c
+                    }
+                },
+                18 => {
+                    let t1 = v2::combine_u64(c, a);
+                    let rot_amt = (((b ^ result).wrapping_add(r as u64)) % 128) as u32;
+                    let rotated = (t1 << rot_amt) | (t1 >> (128 - rot_amt));
+                    let mixed = (rotated ^ (rotated >> 64)) as u64;
+                    let divisor_bits = 40 + (mixed.count_ones() % 25) as u64;
+                    let divisor = mixed | (1u64 << (divisor_bits - 1));
+                    let t2 = v2::combine_u64(result, b);
+                    if t2 > divisor as u128 {
+                        (t2 / divisor as u128) as u64
+                    } else {
+                        a ^ b ^ c
+                    }
                 },
                 _ => unreachable!(),
             };

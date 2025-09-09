@@ -205,7 +205,7 @@ void stage3(uint64_t *scratch)
 
 			uint64_t v;
 			__uint128_t t1, t2;
-			switch (ROTL(result, (uint32_t)c) & 0xf)
+			switch (ROTL(result, (uint32_t)c) % 19)
 			{
 			case 0:
 				t1 = combine_uint64((a + i), isqrt(b + j));
@@ -276,7 +276,51 @@ void stage3(uint64_t *scratch)
 				v = (t1 * t2) >> 64;
 			}
 			break;
+      case 16:
+      {
+        t1 = combine_uint64(a, b);
+        uint32_t rot_amt = (c ^ r) % 128;
+        __uint128_t rotated = (t1 << rot_amt) | (t1 >> (128 - rot_amt));
+        
+        uint32_t divisor_bits = 24 + (rot_amt % 33);
+        uint64_t mask = (1ULL << divisor_bits) - 1;
+        uint64_t divisor = (rotated & mask) | (1ULL << (divisor_bits - 1));
+        
+        t2 = combine_uint64(ROTL(result, r), c);
+        v = (t2 > divisor) ? (uint64_t)(t2 / divisor) : a ^ c;
+      }
+      break;
+
+      case 17:
+      {
+        t1 = combine_uint64(b, c);
+        uint32_t rot_amt = (a + r) % 128;
+        __uint128_t rotated = (t1 >> rot_amt) | (t1 << (128 - rot_amt));
+        
+        uint32_t divisor_bits = 48 + (rot_amt % 17);
+        uint64_t divisor = (uint64_t)(rotated >> (128 - divisor_bits)) | (1ULL << 47);
+        
+        t2 = combine_uint64(ROTR(result, r), a);
+        v = (t2 > divisor) ? (uint64_t)(t2 / divisor) : b ^ c;
+      }
+      break;
+
+      case 18:
+      {
+        t1 = combine_uint64(c, a);
+        uint32_t rot_amt = ((b ^ result) + r) % 128;
+        __uint128_t rotated = (t1 << rot_amt) | (t1 >> (128 - rot_amt));
+        
+        uint64_t mixed = (uint64_t)(rotated ^ (rotated >> 64));
+        uint32_t divisor_bits = 40 + (__builtin_popcountll(mixed) % 25);
+        uint64_t divisor = mixed | (1ULL << (divisor_bits - 1));
+        
+        t2 = combine_uint64(result, b);
+        v = (t2 > divisor) ? (uint64_t)(t2 / divisor) : a ^ b ^ c;
+      }
+      break;
 			}
+      
 			result = ROTL(result ^ v, r);
 
 			uint64_t t = mem_buffer_a[v % BUFSIZE] ^ result;
